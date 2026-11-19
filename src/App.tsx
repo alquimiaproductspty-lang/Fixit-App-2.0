@@ -7,11 +7,15 @@ import { FixerOnboarding } from './components/auth/FixerOnboarding';
 import { AdminDashboardView } from './components/AdminDashboardView';
 import { FixerDashboardView } from './components/FixerDashboardView';
 import { FixitLogo } from './components/FixitLogo';
-import { Shield, ShieldCheck, LogOut, Loader2, Wrench, LayoutDashboard, AlertTriangle, RefreshCw } from 'lucide-react';
+import { Shield, ShieldCheck, LogOut, Loader2, Wrench, LayoutDashboard, AlertTriangle, RefreshCw, Camera } from 'lucide-react';
 import { PWAUpdatePrompt } from './components/PWAUpdatePrompt';
+import { BottomNav } from './components/BottomNav';
+import { WorkClosureReport } from './components/WorkClosureReport';
+import FixitPro from './components/FixitPro';
 import PrivacyPolicy from './pages/PrivacyPolicy';
 import TermsOfService from './pages/TermsOfService';
 import { usePWAUpdate } from './hooks/usePWAUpdate';
+import { useFixitRouter } from './hooks/useFixitRouter';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -86,10 +90,12 @@ class ConsoleErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 export default function App() {
   const [authState, setAuthState] = useState<AuthState>(() => authService.getAuthState());
   const [adminViewMode, setAdminViewMode] = useState<'admin' | 'fixer'>('admin');
+  const [fixerTargetTab, setFixerTargetTab] = useState<'home' | 'quoter' | 'orders' | 'catalog' | 'calculators'>('quoter');
   const [authView, setAuthView] = useState<'login' | 'register'>('login');
   const [checkingFixerDoc, setCheckingFixerDoc] = useState(false);
   const [missingFixerDoc, setMissingFixerDoc] = useState(false);
   const pwaUpdate = usePWAUpdate();
+  const { currentRoute, navigate, goBack } = useFixitRouter();
 
   // Escuchar el estado de autenticación en tiempo real
   useEffect(() => {
@@ -156,10 +162,10 @@ export default function App() {
 
   // 0. Rutas legales públicas (sin auth): los enlaces del login abren estas URLs en pestaña nueva
   const publicPath = typeof window !== 'undefined' ? window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase() : '';
-  if (['terminos', 'terms', 'terms-of-service', 'terminos-de-servicio', 'terminos-y-condiciones'].includes(publicPath)) {
+  if (currentRoute.step === 'terms' || ['terminos', 'terms', 'terms-of-service', 'terminos-de-servicio', 'terminos-y-condiciones'].includes(publicPath)) {
     return <TermsOfService onBack={() => { window.location.href = '/'; }} onGoHome={() => { window.location.href = '/'; }} />;
   }
-  if (['privacidad', 'privacy', 'privacy-policy', 'politica-de-privacidad', 'politica-privacidad'].includes(publicPath)) {
+  if (currentRoute.step === 'privacy' || ['privacidad', 'privacy', 'privacy-policy', 'politica-de-privacidad', 'politica-privacidad'].includes(publicPath)) {
     return <PrivacyPolicy onBack={() => { window.location.href = '/'; }} onGoHome={() => { window.location.href = '/'; }} />;
   }
 
@@ -259,46 +265,89 @@ export default function App() {
     );
   }
 
-  // Determinar si se muestra la Vista Fixer (obligatoria para TECHNICIAN, opcional para ADMIN/OPERATOR)
-  const showFixerView = isTechnician || adminViewMode === 'fixer';
+  // Navegación unificada para BottomNav, botón Cámara y vistas internas
+  const handleAppNavigate = (route: Parameters<typeof navigate>[0]) => {
+    if (route.step === 'home') {
+      setFixerTargetTab('catalog');
+      if (isAdmin || isOperator) {
+        setAdminViewMode('fixer');
+      }
+    } else if (route.step === 'admin') {
+      if (isAdmin || isOperator) {
+        setAdminViewMode('admin');
+      } else {
+        setFixerTargetTab('orders');
+      }
+    }
+    navigate(route);
+  };
 
-  // 5. Renderizar Consola Interna (CRM Admin o Vista Fixer)
+  // Determinar si se muestra la Vista Fixer (obligatoria para TECHNICIAN, opcional para ADMIN/OPERATOR)
+  const isClosureView = currentRoute.step === 'closure';
+  const isProView = currentRoute.step === 'pro';
+  const showFixerView = isTechnician || adminViewMode === 'fixer';
+  const hideBottomNav = currentRoute.step === 'login' || currentRoute.step === 'register';
+
+  const headerSubtitle = isClosureView
+    ? 'Reporte de Cierre · Evidencia Técnica'
+    : isProView
+      ? 'FIXIT PRO · Mantenimiento Comercial'
+      : showFixerView
+        ? 'Consola Técnica · Vista Fixer'
+        : 'CRM & Control Operativo';
+
+  // 5. Renderizar Consola Interna (CRM Admin, Vista Fixer, Cierre o FIXIT Pro)
   return (
     <div className="min-h-screen flex flex-col font-sans bg-[#F6F4EF] text-[#1F2421] selection:bg-[#0B72D9]/15">
       {/* Barra Superior Exclusiva para Equipo Interno */}
       <header className="sticky top-0 z-40 bg-[#FFFEFA]/95 backdrop-blur-md border-b border-[#DED4C5] px-4 sm:px-6 py-2.5 no-print">
         <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
           {/* Brand & Subdomain Badge */}
-          <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => handleAppNavigate({ step: 'home' })}
+            className="flex items-center gap-3 text-left focus:outline-none cursor-pointer"
+            aria-label="Ir al inicio de FIXIT"
+          >
             <FixitLogo variant="compact" size={28} />
             <div className="hidden sm:block border-l border-[#DED4C5] pl-3">
               <span className="text-[10px] font-bold uppercase tracking-wider text-[#082D60] block">
-                {showFixerView ? 'Consola Técnica · Vista Fixer' : 'CRM & Control Operativo'}
+                {headerSubtitle}
               </span>
               <span className="text-[11px] text-[#756A5D] font-mono">
                 admin.fixitpanama.com
               </span>
             </div>
-          </div>
+          </button>
 
-          {/* Connected Staff Identity, View Switcher & Logout */}
-          <div className="flex items-center gap-2 sm:gap-3">
+          {/* Connected Staff Identity, View Switcher, Camera Closure & Logout */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5">
             {/* Conmutador rápido CRM <-> Vista Fixer para ADMIN / OPERATOR */}
             {(isAdmin || isOperator) && (
               <button
                 type="button"
-                onClick={() => setAdminViewMode(showFixerView ? 'admin' : 'fixer')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
-                  showFixerView
+                onClick={() => {
+                  const nextMode = showFixerView && !isClosureView && !isProView ? 'admin' : 'fixer';
+                  setAdminViewMode(nextMode);
+                  if (nextMode === 'fixer') {
+                    setFixerTargetTab('quoter');
+                    navigate({ step: 'home' });
+                  } else {
+                    navigate({ step: 'admin' });
+                  }
+                }}
+                className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                  showFixerView && !isClosureView && !isProView
                     ? 'bg-[#EA580C] text-white border-[#EA580C] hover:bg-[#C2410C]'
                     : 'bg-[#0B72D9]/10 text-[#0B72D9] border-[#0B72D9]/30 hover:bg-[#0B72D9]/20'
                 }`}
                 title={showFixerView ? 'Volver al panel administrativo CRM' : 'Abrir Vista Fixer y Cotizador Oficial 1:1'}
               >
-                {showFixerView ? (
+                {showFixerView && !isClosureView && !isProView ? (
                   <>
                     <LayoutDashboard className="w-3.5 h-3.5" />
-                    <span>Volver al CRM Admin</span>
+                    <span className="hidden sm:inline">Volver al CRM Admin</span>
+                    <span className="sm:hidden">CRM</span>
                   </>
                 ) : (
                   <>
@@ -320,7 +369,7 @@ export default function App() {
             </div>
 
             <div
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+              className={`hidden xs:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border ${
                 isTechnician
                   ? 'bg-[#0B72D9]/10 border-[#0B72D9]/30 text-[#0B72D9]'
                   : 'bg-[#53653D]/10 border-[#53653D]/30 text-[#53653D]'
@@ -330,10 +379,26 @@ export default function App() {
               <span>{isTechnician ? 'FIXER' : isOperator ? 'OPERADOR' : 'ADMIN'}</span>
             </div>
 
+            {/* Botón directo de Cámara en esquina superior derecha: Reporte de Cierre */}
+            <button
+              type="button"
+              onClick={() => navigate({ step: 'closure' })}
+              aria-label="Reporte de Cierre"
+              title="Reporte de Cierre"
+              id="btn-header-closure-camera"
+              className={`flex items-center justify-center w-9 h-9 rounded-xl border transition-colors active:scale-95 cursor-pointer ${
+                isClosureView
+                  ? 'bg-[#0B72D9] text-white border-[#0B72D9] shadow-sm'
+                  : 'bg-[#082D60] hover:bg-[#0B72D9] text-white border-[#082D60] shadow-xs'
+              }`}
+            >
+              <Camera className="w-4 h-4" />
+            </button>
+
             <button
               type="button"
               onClick={() => authService.signOut()}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#DED4C5] hover:bg-[#DED4C5]/30 text-xs font-semibold text-[#756A5D] hover:text-red-700 transition-colors cursor-pointer ml-1"
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border border-[#DED4C5] hover:bg-[#DED4C5]/30 text-xs font-semibold text-[#756A5D] hover:text-red-700 transition-colors cursor-pointer"
               title="Cerrar sesión de la consola"
               id="btn-crm-logout"
             >
@@ -344,22 +409,44 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Internal Console Dashboard */}
-      <main className="flex-1 pb-12">
+      {/* Main Internal Console Dashboard (pb-20 para despegar la BottomNav fija) */}
+      <main className="flex-1 pb-20">
         <ConsoleErrorBoundary>
-          {showFixerView ? (
-            <FixerDashboardView authState={authState} />
+          {isClosureView ? (
+            <WorkClosureReport
+              initialOrderId={currentRoute.step === 'closure' ? currentRoute.orderId : undefined}
+              authState={authState}
+              onBack={() => goBack({ step: 'admin' })}
+            />
+          ) : isProView ? (
+            <FixitPro onGoHome={() => handleAppNavigate({ step: 'home' })} />
+          ) : showFixerView ? (
+            <FixerDashboardView
+              authState={authState}
+              hideBottomNav={true}
+              initialTab={fixerTargetTab}
+              onOpenClosure={(orderId) => navigate({ step: 'closure', orderId })}
+            />
           ) : (
             <AdminDashboardView
               authState={authState}
               onGoHome={() => {
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              onOpenFixerView={() => setAdminViewMode('fixer')}
+              onOpenFixerView={() => {
+                setAdminViewMode('fixer');
+                setFixerTargetTab('quoter');
+                navigate({ step: 'home' });
+              }}
             />
           )}
         </ConsoleErrorBoundary>
       </main>
+
+      {/* Barra Inferior Fija estilo Copeland (oculta en login y register) */}
+      {!hideBottomNav && (
+        <BottomNav currentRoute={currentRoute} navigate={handleAppNavigate} />
+      )}
 
       <PWAUpdatePrompt updateState={pwaUpdate} />
     </div>

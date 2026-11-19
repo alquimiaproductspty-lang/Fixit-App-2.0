@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { LogOut, ArrowLeft, User, Shield, Globe, ChevronDown, Check, MessageCircle } from 'lucide-react';
+import { LogOut, ArrowLeft, User, Shield, Globe, ChevronDown, Check, MessageCircle, Camera } from 'lucide-react';
 import { authService, AuthState } from '../lib/firebase';
 import { FixitLogo } from './FixitLogo';
 import { FIXIT_WHATSAPP_NUMBER } from '../lib/whatsapp';
@@ -9,7 +9,7 @@ interface NavbarProps {
   currentView: string;
   canGoBack?: boolean;
   onGoBack?: () => void;
-  onNavigate: (view: 'home' | 'login' | 'register' | 'admin' | 'pro' | 'privacy' | 'terms' | 'pintura') => void;
+  onNavigate: (view: 'home' | 'login' | 'register' | 'admin' | 'pro' | 'privacy' | 'terms' | 'pintura' | 'closure') => void;
   authState?: AuthState;
   hasUpdate?: boolean;
 }
@@ -213,6 +213,18 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </button>
               </div>
             )}
+
+            {/* Botón directo de Cámara: Reporte de Cierre (estilo Copeland) */}
+            <button
+              type="button"
+              onClick={() => onNavigate('closure')}
+              aria-label="Reporte de Cierre"
+              title="Reporte de Cierre"
+              id="btn-nav-closure-camera"
+              className="flex items-center justify-center w-9 h-9 rounded-xl bg-[#082D60] hover:bg-[#0B72D9] text-white border border-[#082D60] shadow-xs transition-colors active:scale-95 cursor-pointer"
+            >
+              <Camera className="w-4 h-4" />
+            </button>
           </div>
           </div>
         </div>

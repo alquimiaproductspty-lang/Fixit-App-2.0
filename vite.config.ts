@@ -11,8 +11,8 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       VitePWA({
-        registerType: 'prompt',
-        injectRegister: null, // We will control registration in src/main.tsx or usePWAUpdate for accurate lifecycle handling
+        registerType: 'autoUpdate',
+        injectRegister: null, // Managed in usePWAUpdate for accurate lifecycle, focus/visibility checks and controlled reload
         includeAssets: [
           'favicon.ico',
           'favicon-32x32.png',
@@ -58,11 +58,27 @@ export default defineConfig(() => {
           cacheId: `fixit-v${APP_VERSION}`,
           cleanupOutdatedCaches: true,
           clientsClaim: true,
-          skipWaiting: false,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api/],
+          skipWaiting: true,
+          // Exclude HTML from precache so navigation requests use NetworkFirst below
+          globPatterns: ['**/*.{js,css,ico,png,svg,woff,woff2}'],
+          navigateFallback: null,
           runtimeCaching: [
+            {
+              // Network-First for HTML/navigation requests so installed mobile PWAs always load latest deploys
+              urlPattern: ({ request }) => request.mode === 'navigate' || request.destination === 'document',
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: `fixit-pages-v${APP_VERSION}`,
+                networkTimeoutSeconds: 4,
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24, // 24h offline fallback
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'StaleWhileRevalidate',

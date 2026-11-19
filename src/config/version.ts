@@ -1,7 +1,7 @@
-export const APP_VERSION = "1.0.1";
-export const APP_BUILD_DATE = "17 de septiembre, 2026";
-export const APP_BUILD_TIMESTAMP = "2026-09-17T18:00:00Z";
-export const APP_RELEASE_NOTES = "Actualización PWA v1.0.1: Detección automática de versiones, ciclo controlado skipWaiting, nombres de caché versionados y retención de solicitudes.";
+export const APP_VERSION = "1.0.2";
+export const APP_BUILD_DATE = "18 de noviembre, 2026";
+export const APP_BUILD_TIMESTAMP = "2026-11-18T16:15:00Z";
+export const APP_RELEASE_NOTES = "Actualización PWA v1.0.2: Auto-actualización Network-First para móviles, navegación inferior estilo Copeland y módulo de Reporte de Cierre con cámara.";
 
 export interface AppVersionInfo {
   version: string;

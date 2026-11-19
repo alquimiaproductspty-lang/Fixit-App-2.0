@@ -8,6 +8,7 @@ export type FixitRoute =
   | { step: 'service'; serviceId: string }
   | { step: 'detail'; serviceId: string }
   | { step: 'summary'; serviceId: string }
+  | { step: 'closure'; orderId?: string }
   | { step: 'login' }
   | { step: 'register' }
   | { step: 'admin' }
@@ -17,7 +18,7 @@ export type FixitRoute =
 export type NavigationDirection = 'forward' | 'back' | 'none';
 
 export function parsePath(path: string): FixitRoute {
-  const clean = path.replace(/^\/+/, '');
+  const clean = path.replace(/^\/+|\/+$/g, '');
   if (!clean || clean === 'home') {
     return { step: 'home' };
   }
@@ -29,6 +30,9 @@ export function parsePath(path: string): FixitRoute {
   }
   if (clean === 'admin' || clean === 'panel') {
     return { step: 'admin' };
+  }
+  if (clean === 'cierre' || clean === 'closure') {
+    return { step: 'closure' };
   }
   if (clean === 'login' || clean === 'ingresar') {
     return { step: 'login' };
@@ -46,6 +50,9 @@ export function parsePath(path: string): FixitRoute {
   const prefix = parts[0];
   const id = decodeURIComponent(parts.slice(1).join('/'));
 
+  if ((prefix === 'cierre' || prefix === 'closure') && id) {
+    return { step: 'closure', orderId: id };
+  }
   if (prefix === 'category' && id) {
     return { step: 'category', categoryId: id };
   }
@@ -71,6 +78,7 @@ export function routeToPath(route: FixitRoute): string {
     case 'admin': return 'admin';
     case 'privacy': return 'privacidad';
     case 'terms': return 'terminos';
+    case 'closure': return route.orderId ? `cierre/${encodeURIComponent(route.orderId)}` : 'cierre';
     case 'category': return `category/${encodeURIComponent(route.categoryId)}`;
     case 'service': return `service/${encodeURIComponent(route.serviceId)}`;
     case 'detail': return `detail/${encodeURIComponent(route.serviceId)}`;
@@ -88,6 +96,7 @@ export function routeToKey(route: FixitRoute): string {
     case 'admin': return 'admin';
     case 'privacy': return 'privacy';
     case 'terms': return 'terms';
+    case 'closure': return route.orderId ? `closure:${route.orderId}` : 'closure';
     case 'category': return `category:${route.categoryId}`;
     case 'service': return `service:${route.serviceId}`;
     case 'detail': return `detail:${route.serviceId}`;
@@ -107,6 +116,7 @@ export function getParentRoute(route: FixitRoute, fallbackCategory?: string): Fi
     case 'category': return { step: 'home' };
     case 'pintura': return { step: 'home' };
     case 'pro': return { step: 'home' };
+    case 'closure': return { step: 'admin' };
     case 'register': return { step: 'login' };
     case 'admin': return { step: 'home' };
     case 'privacy': return { step: 'home' };

@@ -213,10 +213,18 @@ export function usePWAUpdate(): PWAUpdateState {
     // PRODUCTION ENVIRONMENT:
     // Register exclusively '/sw.js'
     let isMounted = true;
+    let refreshing = false;
+    let lastSWUpdatePing = 0;
+    const hadInitialController = Boolean(navigator.serviceWorker.controller);
 
     const handleWaitingWorker = (worker: ServiceWorker) => {
       if (!isMounted) return;
       waitingWorkerRef.current = worker;
+
+      // With skipWaiting enabled, tell any leftover waiting worker to activate immediately
+      try {
+        worker.postMessage({ type: 'SKIP_WAITING' });
+      } catch {}
 
       checkServerVersion().then(({ isNewer, version }) => {
         if (!isMounted) return;
@@ -229,11 +237,36 @@ export function usePWAUpdate(): PWAUpdateState {
       });
     };
 
+    const pingRegistrationUpdate = async () => {
+      const now = Date.now();
+      // Lightweight 5s guard so simultaneous visibilitychange + focus on mobile only triggers once
+      if (now - lastSWUpdatePing < 5000) return;
+      lastSWUpdatePing = now;
+
+      try {
+        const reg = registrationRef.current || (await navigator.serviceWorker.getRegistration());
+        if (!reg) return;
+        registrationRef.current = reg;
+        const scriptURL = reg.active?.scriptURL || reg.installing?.scriptURL || reg.waiting?.scriptURL || '';
+        if (!scriptURL || scriptURL.includes('/sw.js')) {
+          await reg.update();
+        }
+      } catch (err) {
+        console.warn('[FIXIT PWA] Error al verificar actualización del SW:', err);
+      }
+    };
+
     const registerProductionSW = async () => {
       try {
-        const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+        const reg = await navigator.serviceWorker.register('/sw.js', {
+          scope: '/',
+          updateViaCache: 'none',
+        });
         if (!isMounted) return;
         registrationRef.current = reg;
+
+        // Immediately check for updates on app boot
+        reg.update().catch(() => {});
 
         // Check if there is already a waiting worker
         if (reg.waiting) {
@@ -264,33 +297,47 @@ export function usePWAUpdate(): PWAUpdateState {
 
     registerProductionSW();
 
-    // Listen to controllerchange: fires when the waiting worker skips waiting and claims clients
+    // Listen to controllerchange: fires when a new Service Worker takes control.
+    // Auto-reload exactly once using a refreshing flag to prevent reload loops.
     const handleControllerChange = () => {
-      console.log('[FIXIT PWA] Controllerchange detectado.');
-      if (isRefreshingRef.current) {
-        triggerReload();
+      if (refreshing || refreshingFiredRef.current) return;
+      if (!hadInitialController && !isRefreshingRef.current) {
+        // First-ever SW claim on an uncontrolled page: no reload needed
+        return;
       }
+      refreshing = true;
+      console.log('[FIXIT PWA] Controllerchange detectado: recargando para aplicar la nueva versión.');
+      triggerReload();
     };
 
     navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
 
-    // Visibility and Online handlers for production
+    // Visibility, Focus and Online handlers for mobile PWA resume (Android & iOS)
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
+        pingRegistrationUpdate();
         checkForUpdate(false);
       }
     };
 
+    const handleFocus = () => {
+      pingRegistrationUpdate();
+      checkForUpdate(false);
+    };
+
     const handleOnline = () => {
+      pingRegistrationUpdate();
       checkForUpdate(true);
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', handleFocus);
     window.addEventListener('online', handleOnline);
 
     // Periodic check every 30 minutes in production
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible') {
+        pingRegistrationUpdate();
         checkForUpdate(false);
       }
     }, PERIODIC_CHECK_MS);
@@ -299,6 +346,7 @@ export function usePWAUpdate(): PWAUpdateState {
       isMounted = false;
       navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', handleFocus);
       window.removeEventListener('online', handleOnline);
       clearInterval(interval);
     };

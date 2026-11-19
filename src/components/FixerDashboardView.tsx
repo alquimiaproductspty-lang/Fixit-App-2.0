@@ -71,6 +71,7 @@ import {
   Volume2,
   VolumeX,
   BellRing,
+  Camera,
 } from 'lucide-react';
 
 interface FixerOrder {
@@ -136,12 +137,28 @@ const PAINT_PRESETS_M2 = [
 
 interface FixerDashboardViewProps {
   authState: AuthState;
+  hideBottomNav?: boolean;
+  initialTab?: 'home' | 'quoter' | 'orders' | 'catalog' | 'calculators';
+  onOpenClosure?: (orderId?: string) => void;
 }
 
-export const FixerDashboardView: React.FC<FixerDashboardViewProps> = ({ authState }) => {
+export const FixerDashboardView: React.FC<FixerDashboardViewProps> = ({
+  authState,
+  hideBottomNav = false,
+  initialTab,
+  onOpenClosure,
+}) => {
   const currentUser = authState.user!;
 
-  const [activeTab, setActiveTab] = useState<'home' | 'quoter' | 'orders' | 'catalog' | 'calculators'>('quoter');
+  const [activeTab, setActiveTab] = useState<'home' | 'quoter' | 'orders' | 'catalog' | 'calculators'>(
+    initialTab || 'quoter'
+  );
+
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
 
   // Linked order & pending items for the Quoter
   const [linkedOrder, setLinkedOrder] = useState<LinkedOrderContext | null>(null);
@@ -663,7 +680,85 @@ export const FixerDashboardView: React.FC<FixerDashboardViewProps> = ({ authStat
   };
 
   return (
-    <div className="max-w-6xl mx-auto pt-5 pb-28 px-3 sm:px-6 space-y-5">
+    <div className="max-w-6xl mx-auto pt-4 pb-8 px-3 sm:px-6 space-y-5">
+      {/* Selector superior de herramientas Fixer cuando la BottomNav global está activa */}
+      {hideBottomNav && (
+        <div className="no-print q-no-print fixer-nav-chrome overflow-x-auto -mx-1 px-1 pb-1">
+          <div className="inline-flex sm:flex items-center gap-1.5 p-1.5 bg-[#FFFEFA] border border-[#DED4C5] rounded-2xl shadow-2xs min-w-full sm:min-w-0">
+            <button
+              type="button"
+              onClick={() => { setActiveTab('home'); window.scrollTo({ top: 0 }); }}
+              className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                activeTab === 'home'
+                  ? 'bg-[#082D60] text-white shadow-xs'
+                  : 'text-[#756A5D] hover:text-[#082D60] hover:bg-[#F6F4EF]'
+              }`}
+            >
+              <Home className="w-3.5 h-3.5" />
+              <span>Resumen</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { setActiveTab('quoter'); window.scrollTo({ top: 0 }); }}
+              className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                activeTab === 'quoter'
+                  ? 'bg-[#082D60] text-white shadow-xs'
+                  : 'text-[#756A5D] hover:text-[#082D60] hover:bg-[#F6F4EF]'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>Cotizar</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { setActiveTab('orders'); window.scrollTo({ top: 0 }); }}
+              className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                activeTab === 'orders'
+                  ? 'bg-[#082D60] text-white shadow-xs'
+                  : 'text-[#756A5D] hover:text-[#082D60] hover:bg-[#F6F4EF]'
+              }`}
+            >
+              <Package className="w-3.5 h-3.5" />
+              <span>Pedidos ({orders.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { setActiveTab('catalog'); window.scrollTo({ top: 0 }); }}
+              className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                activeTab === 'catalog'
+                  ? 'bg-[#082D60] text-white shadow-xs'
+                  : 'text-[#756A5D] hover:text-[#082D60] hover:bg-[#F6F4EF]'
+              }`}
+            >
+              <DollarSign className="w-3.5 h-3.5" />
+              <span>Precios ({services.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { setActiveTab('calculators'); window.scrollTo({ top: 0 }); }}
+              className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                activeTab === 'calculators'
+                  ? 'bg-[#082D60] text-white shadow-xs'
+                  : 'text-[#756A5D] hover:text-[#082D60] hover:bg-[#F6F4EF]'
+              }`}
+            >
+              <Paintbrush className="w-3.5 h-3.5" />
+              <span>Pintura</span>
+            </button>
+            {onOpenClosure && (
+              <button
+                type="button"
+                onClick={() => onOpenClosure()}
+                className="py-2 px-3 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer flex items-center justify-center gap-1.5 bg-[#0B72D9]/12 text-[#0B72D9] border border-[#0B72D9]/30 hover:bg-[#0B72D9] hover:text-white"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                <span>Cierre</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* ===================================================================== */}
       {/* TAB RESUMEN: SONIDO + GANANCIAS DEL MES + ACCESOS (Oculto en PDF/Print) */}
       {/* ===================================================================== */}
@@ -1143,6 +1238,17 @@ export const FixerDashboardView: React.FC<FixerDashboardViewProps> = ({ authStat
                             <MessageCircle className="w-3.5 h-3.5" />
                             <span>WhatsApp</span>
                           </a>
+                        )}
+
+                        {onOpenClosure && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenClosure(ord.id)}
+                            className="py-1.5 px-3 rounded-xl bg-[#082D60] hover:bg-[#0B72D9] text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <Camera className="w-3.5 h-3.5" />
+                            <span>Cierre</span>
+                          </button>
                         )}
 
                         <button
@@ -1644,63 +1750,65 @@ export const FixerDashboardView: React.FC<FixerDashboardViewProps> = ({ authStat
         </div>
       )}
 
-      {/* Navegación inferior fija (estilo app móvil) */}
-      <nav className="fixed bottom-0 inset-x-0 z-40 q-no-print">
-        <div className="max-w-6xl mx-auto px-3 sm:px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <div className="flex items-stretch gap-1 p-1.5 bg-[#FFFEFA]/95 backdrop-blur-md border border-[#DED4C5] rounded-2xl shadow-[0_-4px_20px_rgba(0,0,0,0.12)]">
-            <button
-              type="button"
-              onClick={() => { setActiveTab('home'); window.scrollTo({ top: 0 }); }}
-              className={`flex-1 py-2 px-1 rounded-xl text-[10px] font-bold transition-all cursor-pointer flex flex-col items-center justify-center gap-1 ${
-                activeTab === 'home' ? 'bg-[#EA580C] text-white shadow-xs' : 'text-[#756A5D]'
-              }`}
-            >
-              <Home className="w-5 h-5" />
-              <span>Resumen</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => { setActiveTab('quoter'); window.scrollTo({ top: 0 }); }}
-              className={`flex-1 py-2 px-1 rounded-xl text-[10px] font-bold transition-all cursor-pointer flex flex-col items-center justify-center gap-1 ${
-                activeTab === 'quoter' ? 'bg-[#EA580C] text-white shadow-xs' : 'text-[#756A5D]'
-              }`}
-            >
-              <FileText className="w-5 h-5" />
-              <span>Cotizar</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => { setActiveTab('orders'); window.scrollTo({ top: 0 }); }}
-              className={`flex-1 py-2 px-1 rounded-xl text-[10px] font-bold transition-all cursor-pointer flex flex-col items-center justify-center gap-1 ${
-                activeTab === 'orders' ? 'bg-[#EA580C] text-white shadow-xs' : 'text-[#756A5D]'
-              }`}
-            >
-              <Package className="w-5 h-5" />
-              <span>Pedidos ({orders.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => { setActiveTab('catalog'); window.scrollTo({ top: 0 }); }}
-              className={`flex-1 py-2 px-1 rounded-xl text-[10px] font-bold transition-all cursor-pointer flex flex-col items-center justify-center gap-1 ${
-                activeTab === 'catalog' ? 'bg-[#EA580C] text-white shadow-xs' : 'text-[#756A5D]'
-              }`}
-            >
-              <DollarSign className="w-5 h-5" />
-              <span>Precios ({services.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => { setActiveTab('calculators'); window.scrollTo({ top: 0 }); }}
-              className={`flex-1 py-2 px-1 rounded-xl text-[10px] font-bold transition-all cursor-pointer flex flex-col items-center justify-center gap-1 ${
-                activeTab === 'calculators' ? 'bg-[#EA580C] text-white shadow-xs' : 'text-[#756A5D]'
-              }`}
-            >
-              <Paintbrush className="w-5 h-5" />
-              <span>Pintura</span>
-            </button>
+      {/* Navegación inferior fija (estilo app móvil) cuando no se usa BottomNav global */}
+      {!hideBottomNav && (
+        <nav className="fixed bottom-0 inset-x-0 z-40 q-no-print">
+          <div className="max-w-6xl mx-auto px-3 sm:px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            <div className="flex items-stretch gap-1 p-1.5 bg-[#FFFEFA]/95 backdrop-blur-md border border-[#DED4C5] rounded-2xl shadow-[0_-4px_20px_rgba(0,0,0,0.12)]">
+              <button
+                type="button"
+                onClick={() => { setActiveTab('home'); window.scrollTo({ top: 0 }); }}
+                className={`flex-1 py-2 px-1 rounded-xl text-[10px] font-bold transition-all cursor-pointer flex flex-col items-center justify-center gap-1 ${
+                  activeTab === 'home' ? 'bg-[#EA580C] text-white shadow-xs' : 'text-[#756A5D]'
+                }`}
+              >
+                <Home className="w-5 h-5" />
+                <span>Resumen</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { setActiveTab('quoter'); window.scrollTo({ top: 0 }); }}
+                className={`flex-1 py-2 px-1 rounded-xl text-[10px] font-bold transition-all cursor-pointer flex flex-col items-center justify-center gap-1 ${
+                  activeTab === 'quoter' ? 'bg-[#EA580C] text-white shadow-xs' : 'text-[#756A5D]'
+                }`}
+              >
+                <FileText className="w-5 h-5" />
+                <span>Cotizar</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { setActiveTab('orders'); window.scrollTo({ top: 0 }); }}
+                className={`flex-1 py-2 px-1 rounded-xl text-[10px] font-bold transition-all cursor-pointer flex flex-col items-center justify-center gap-1 ${
+                  activeTab === 'orders' ? 'bg-[#EA580C] text-white shadow-xs' : 'text-[#756A5D]'
+                }`}
+              >
+                <Package className="w-5 h-5" />
+                <span>Pedidos ({orders.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { setActiveTab('catalog'); window.scrollTo({ top: 0 }); }}
+                className={`flex-1 py-2 px-1 rounded-xl text-[10px] font-bold transition-all cursor-pointer flex flex-col items-center justify-center gap-1 ${
+                  activeTab === 'catalog' ? 'bg-[#EA580C] text-white shadow-xs' : 'text-[#756A5D]'
+                }`}
+              >
+                <DollarSign className="w-5 h-5" />
+                <span>Precios ({services.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { setActiveTab('calculators'); window.scrollTo({ top: 0 }); }}
+                className={`flex-1 py-2 px-1 rounded-xl text-[10px] font-bold transition-all cursor-pointer flex flex-col items-center justify-center gap-1 ${
+                  activeTab === 'calculators' ? 'bg-[#EA580C] text-white shadow-xs' : 'text-[#756A5D]'
+                }`}
+              >
+                <Paintbrush className="w-5 h-5" />
+                <span>Pintura</span>
+              </button>
+            </div>
           </div>
-        </div>
-      </nav>
+        </nav>
+      )}
 
       {/* Botón flotante: ir al cotizador */}
       {activeTab !== 'quoter' && (

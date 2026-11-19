@@ -584,6 +584,30 @@ export interface ServiceRequest {
   createdAt?: string;
   painting_calculation?: PaintingCalculation;
   ac_installation_details?: ACInstallationDetails;
+  reporte_cierre?: WorkClosureReportData;
+}
+
+export interface WorkClosureChecklist {
+  area_limpia: boolean;
+  prueba_funcionamiento: boolean;
+  sin_fugas_conexiones: boolean;
+  garantia_explicada: boolean;
+}
+
+export interface WorkClosureReportData {
+  order_code: string;
+  cliente_nombre: string;
+  cliente_telefono?: string;
+  servicio: string;
+  direccion?: string;
+  fotos_antes: string[];
+  fotos_despues: string[];
+  checklist: WorkClosureChecklist;
+  observaciones_tecnicas: string;
+  materiales_usados: string;
+  tecnico_uid?: string;
+  tecnico_nombre?: string;
+  fecha_cierre: string;
 }
 
 export type TechnicianAvailability = 'Disponible' | 'En servicio' | 'Inactivo';

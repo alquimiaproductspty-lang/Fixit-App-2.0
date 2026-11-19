@@ -234,7 +234,7 @@ service cloud.firestore {
         (isOperator() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['creado_por_uid', 'id'])) ||
         (isTechnician() && (resource.data.tecnico_id == request.auth.uid) &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'estado', 'notas_internas', 'historial', 'cotizacion', 'total_facturado', 'updatedAt'
+            'estado', 'notas_internas', 'historial', 'cotizacion', 'total_facturado', 'reporte_cierre', 'updatedAt'
           ]) &&
           request.resource.data.estado in [
             'COTIZACION', 'PENDIENTE_APROBACION',
