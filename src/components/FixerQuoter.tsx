@@ -15,6 +15,8 @@ import {
   calcLineSubtotal,
   calcNet,
   calcQuoteFinancialSummary,
+  calcQuoteTotals,
+  getEffectiveLineUnitPrice,
   round2,
 } from '../lib/commissions';
 import { doc, updateDoc } from 'firebase/firestore';
@@ -317,37 +319,16 @@ export const FixerQuoter: React.FC<FixerQuoterProps> = ({
     return calcQuoteFinancialSummary(items, commissionRate, minStandaloneCommission);
   }, [items, commissionRate, minStandaloneCommission]);
 
-  // Totals calculation engine (redondeo estricto a 2 decimales por línea y subtotal)
+  // Totals calculation engine (redondeo estricto a 2 decimales, ITBMS 7% y prevención de doble impuesto en materiales)
   const totals = useMemo(() => {
-    const grossSubtotal = round2(
-      items.reduce((acc, cur) => {
-        return acc + calcLineSubtotal(cur.qty, cur.price);
-      }, 0)
-    );
-
-    let discountAmount = 0;
-    if (discountValue > 0) {
-      if (discountType === 'percent') {
-        const clampedPct = Math.min(100, Math.max(0, discountValue));
-        discountAmount = round2(grossSubtotal * (clampedPct / 100));
-      } else {
-        discountAmount = round2(Math.min(discountValue, grossSubtotal));
-      }
-    }
-
-    const netSubtotal = round2(Math.max(0, grossSubtotal - discountAmount));
-    const itbms = applyItbms ? round2(netSubtotal * QUOTER_CONFIG.ITBMS_RATE) : 0;
-    const total = round2(netSubtotal + itbms);
-    const anticipo = round2(total * QUOTER_CONFIG.DEPOSIT_RATE);
-
-    return {
-      grossSubtotal,
-      discountAmount,
-      netSubtotal,
-      itbms,
-      total,
-      anticipo,
-    };
+    return calcQuoteTotals({
+      items,
+      discountValue,
+      discountType,
+      applyItbms,
+      itbmsRate: QUOTER_CONFIG.ITBMS_RATE,
+      depositRate: QUOTER_CONFIG.DEPOSIT_RATE,
+    });
   }, [items, discountValue, discountType, applyItbms]);
 
   // Advance consecutive folio (tries Firestore atomic counter, syncs local storage)
@@ -402,18 +383,26 @@ export const FixerQuoter: React.FC<FixerQuoterProps> = ({
       const validUntilDate = new Date(Date.now() + QUOTER_CONFIG.VALIDITY_DAYS * 86400000).toISOString();
       const validItems = items.filter((i) => i.description.trim() !== '' || i.price > 0);
 
-      const quoteItems: QuoteItem[] = (validItems.length > 0 ? validItems : items).map((it, idx) => ({
-        id: String(it.id || idx + 1),
-        descripcion: it.description.trim() || 'Mano de obra técnica especializada',
-        cantidad: Math.max(1, Number(it.qty) || 1),
-        precio_unitario: round2(Math.max(0, Number(it.price) || 0)),
-        total: calcLineSubtotal(Math.max(1, Number(it.qty) || 1), Math.max(0, Number(it.price) || 0)),
-        kind: it.kind || 'labor',
-        service_id: it.serviceId,
-        upsell_id: it.upsellId,
-        addon_only: it.addonOnly,
-        promo_applied: it.promoApplied,
-      }));
+      const quoteItems: QuoteItem[] = (validItems.length > 0 ? validItems : items).map((it, idx) => {
+        const qty = Math.max(1, Number(it.qty) || 1);
+        const rawUnitPrice = round2(Math.max(0, Number(it.price) || 0));
+        const effectiveUnitPrice = getEffectiveLineUnitPrice(it, applyItbms, QUOTER_CONFIG.ITBMS_RATE);
+        const isTaxIncludedMaterial = Boolean(it.kind === 'material' && it.priceIncludesItbms);
+        return {
+          id: String(it.id || idx + 1),
+          descripcion: it.description.trim() || 'Mano de obra técnica especializada',
+          cantidad: qty,
+          precio_unitario: effectiveUnitPrice,
+          precio_unitario_bruto: applyItbms && isTaxIncludedMaterial ? rawUnitPrice : undefined,
+          precio_incluye_itbms: isTaxIncludedMaterial || undefined,
+          total: calcLineSubtotal(qty, effectiveUnitPrice),
+          kind: it.kind || 'labor',
+          service_id: it.serviceId,
+          upsell_id: it.upsellId,
+          addon_only: it.addonOnly,
+          promo_applied: it.promoApplied,
+        };
+      });
 
       const quoteDocId = currentFolio.replace(/[^a-zA-Z0-9_-]/g, '_');
       const fixerName = currentUser.displayName || currentUser.nombre || currentUser.email || 'Fixer FIXIT';
@@ -445,7 +434,7 @@ export const FixerQuoter: React.FC<FixerQuoterProps> = ({
         upsells_neto_fixit: quoteFinancials.upsellsFixitNet,
         comision_fixit: totalFixitCommission,
         costo_tecnico: totalFixerNet,
-        subtotal: totals.netSubtotal,
+        subtotal: totals.subtotal,
         subtotal_bruto: totals.grossSubtotal,
         subtotal_neto: totals.netSubtotal,
         itbms: totals.itbms,
@@ -470,7 +459,9 @@ export const FixerQuoter: React.FC<FixerQuoterProps> = ({
           estado: 'pendiente',
           medio: medioEntrega,
         },
-        terminos: `Garantía ${QUOTER_CONFIG.GUARANTEE_DAYS} días en mano de obra. Validez ${QUOTER_CONFIG.VALIDITY_DAYS} días. Anticipo 50% requerido.`,
+        terminos: `Garantía ${QUOTER_CONFIG.GUARANTEE_DAYS} días en mano de obra. Validez ${QUOTER_CONFIG.VALIDITY_DAYS} días. Anticipo 50% ($${totals.anticipo.toFixed(2)} USD) requerido.${
+          !applyItbms ? ' No contribuyente de ITBMS — precios de materiales incluyen impuestos de compra.' : ''
+        }`,
       });
 
       const savedQuote = await createQuoteInFirestore(payload, fixerName);
@@ -535,8 +526,15 @@ export const FixerQuoter: React.FC<FixerQuoterProps> = ({
         qty: 1,
         price: 0,
         kind: 'material',
+        priceIncludesItbms: false,
       },
     ]);
+  };
+
+  const handleToggleMaterialIncludesItbms = (index: number, checked: boolean) => {
+    setItems((prev) =>
+      prev.map((it, idx) => (idx === index ? { ...it, priceIncludesItbms: checked } : it))
+    );
   };
 
   const handleAddCatalogServiceById = (serviceId: string) => {
@@ -628,15 +626,22 @@ export const FixerQuoter: React.FC<FixerQuoterProps> = ({
     const qNum = quoteNumber.trim() || getActiveFolio();
 
     const itemsText = validItems
-      .map((i) => `• ${i.description.trim()} (x${i.qty}): $${(i.qty * i.price).toFixed(2)}`)
+      .map((i) => {
+        const effPrice = getEffectiveLineUnitPrice(i, applyItbms, QUOTER_CONFIG.ITBMS_RATE);
+        const lineSub = calcLineSubtotal(i.qty, effPrice);
+        return `• ${i.description.trim()} (x${i.qty}): $${lineSub.toFixed(2)}`;
+      })
       .join('\n');
 
-    let discountBlock = '';
+    let subtotalBlock = `*Subtotal:* $${totals.subtotal.toFixed(2)}\n`;
     if (totals.discountAmount > 0) {
-      discountBlock = `*Descuento aplicado:* -$${totals.discountAmount.toFixed(2)}\n*Subtotal con desc.:* $${totals.netSubtotal.toFixed(2)}\n`;
+      subtotalBlock = `*Subtotal (antes de desc.):* $${totals.grossSubtotal.toFixed(2)}\n*Descuento aplicado:* -$${totals.discountAmount.toFixed(2)}\n*Subtotal:* $${totals.subtotal.toFixed(2)}\n`;
     }
 
     const itbmsBlock = applyItbms ? `*ITBMS (7%):* $${totals.itbms.toFixed(2)}\n` : '';
+    const nonTaxpayerNote = !applyItbms
+      ? `_No contribuyente de ITBMS — precios de materiales incluyen impuestos de compra._\n`
+      : '';
 
     return `🛠️ *COTIZACIÓN DE SERVICIOS — ${QUOTER_CONFIG.COMPANY_NAME}*
 *N° de Cotización:* ${qNum}
@@ -649,9 +654,8 @@ export const FixerQuoter: React.FC<FixerQuoterProps> = ({
 ${itemsText || '• Servicio técnico a convenir'}
 
 💰 *RESUMEN DE PAGO:*
-*Subtotal:* $${totals.grossSubtotal.toFixed(2)}
-${discountBlock}${itbmsBlock}*TOTAL A PAGAR:* $${totals.total.toFixed(2)} USD
-*Anticipo requerido (50%):* $${totals.anticipo.toFixed(2)} USD
+${subtotalBlock}${itbmsBlock}*TOTAL A PAGAR:* $${totals.total.toFixed(2)} USD
+${nonTaxpayerNote}*Anticipo requerido (50%):* $${totals.anticipo.toFixed(2)} USD
 
 ⏱️ *TIEMPO DE ENTREGA / EJECUCIÓN:*
 ${QUOTER_CONFIG.DELIVERY_TIME}.
@@ -748,7 +752,35 @@ Para separar y asegurar su cita es indispensable el pago del anticipo de $${tota
     window.open(waUrl, '_blank', 'noopener,noreferrer');
   };
 
-  // Download 1-page PDF using html2pdf.js@0.14
+  // Shared html2pdf.js options with page-break protection for totals & terms
+  const getPdfOptions = (filename: string) => ({
+    margin: [8, 8, 12, 8] as [number, number, number, number],
+    filename,
+    image: { type: 'jpeg', quality: 0.98 },
+    html2canvas: {
+      scale: 2,
+      useCORS: true,
+      logging: false,
+      scrollY: 0,
+    },
+    jsPDF: {
+      unit: 'mm',
+      format: 'letter',
+      orientation: 'portrait' as const,
+    },
+    pagebreak: {
+      mode: ['css', 'legacy'],
+      avoid: [
+        '.q-pdf-avoid-break',
+        '.q-bottom-grid',
+        '.q-terms-container',
+        '.q-totals-box',
+        '.q-services-table tr',
+      ],
+    },
+  });
+
+  // Download PDF using html2pdf.js@0.14 with safe page-break handling
   const handleDownloadPDF = async () => {
     const validItems = items.filter((i) => i.description && i.description.trim() !== '');
     if (validItems.length === 0 && totals.grossSubtotal === 0) {
@@ -765,7 +797,7 @@ Para separar y asegurar su cita es indispensable el pago del anticipo de $${tota
     const cleanClient = rawClient.replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑ_-]/g, '_');
     const filename = `Cotizacion_${qNum}_${cleanClient}.pdf`;
 
-    showToast('⏳ Generando PDF oficial de 1 página...', 'info');
+    showToast('⏳ Generando PDF oficial...', 'info');
     setIsGeneratingPdf(true);
 
     try {
@@ -778,22 +810,7 @@ Para separar y asegurar su cita es indispensable el pago del anticipo de $${tota
       document.body.classList.add('generating-pdf');
       element.classList.add('generating-pdf');
 
-      const opt = {
-        margin: [5, 6, 5, 6] as [number, number, number, number],
-        filename,
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: {
-          scale: 2,
-          useCORS: true,
-          logging: false,
-          scrollY: 0,
-        },
-        jsPDF: {
-          unit: 'mm',
-          format: 'letter',
-          orientation: 'portrait' as const,
-        },
-      };
+      const opt = getPdfOptions(filename);
 
       await html2pdf().set(opt).from(element).save();
       await recordAndPersistQuote('pdf');
@@ -840,13 +857,7 @@ Para separar y asegurar su cita es indispensable el pago del anticipo de $${tota
       document.body.classList.add('generating-pdf');
       element.classList.add('generating-pdf');
 
-      const opt = {
-        margin: [5, 6, 5, 6] as [number, number, number, number],
-        filename,
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: { scale: 2, useCORS: true, scrollY: 0 },
-        jsPDF: { unit: 'mm', format: 'letter', orientation: 'portrait' as const },
-      };
+      const opt = getPdfOptions(filename);
 
       const pdfBlob = await html2pdf().set(opt).from(element).output('blob');
       const pdfFile = new File([pdfBlob], filename, { type: 'application/pdf' });
@@ -1254,7 +1265,8 @@ Para separar y asegurar su cita es indispensable el pago del anticipo de $${tota
               </thead>
               <tbody id="items-table">
                 {items.map((item, index) => {
-                  const rowSubtotal = calcLineSubtotal(item.qty || 0, item.price || 0);
+                  const effectiveUnitPrice = getEffectiveLineUnitPrice(item, applyItbms, QUOTER_CONFIG.ITBMS_RATE);
+                  const rowSubtotal = calcLineSubtotal(item.qty || 0, effectiveUnitPrice);
                   const hasPromoToggle = typeof item.promoPriceUsd === 'number' && item.promoPriceUsd > 0;
                   return (
                     <tr key={item.id}>
@@ -1271,9 +1283,28 @@ Para separar y asegurar su cita es indispensable el pago del anticipo de $${tota
                         {(hasPromoToggle || item.kind === 'material' || item.kind === 'upsell' || item.addonOnly) && (
                           <div className="q-no-print flex flex-wrap items-center gap-1.5 mt-1">
                             {item.kind === 'material' && (
-                              <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px] font-bold">
-                                Reembolso Material (0% comisión)
-                              </span>
+                              <>
+                                <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px] font-bold">
+                                  Reembolso Material (0% comisión)
+                                </span>
+                                <label
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200/80 border border-slate-200 text-[10px] font-semibold text-slate-700 cursor-pointer select-none transition-colors"
+                                  title="Si el precio del material ya incluye 7% de ITBMS (ferretería), al activar ITBMS se divide entre 1.07 para evitar cobrar impuesto sobre impuesto."
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(item.priceIncludesItbms)}
+                                    onChange={(e) => handleToggleMaterialIncludesItbms(index, e.target.checked)}
+                                    className="q-material-tax-checkbox"
+                                  />
+                                  <span>Precio incluye 7%</span>
+                                </label>
+                                {applyItbms && item.priceIncludesItbms && item.price > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold">
+                                    Neto: ${effectiveUnitPrice.toFixed(2)} c/u
+                                  </span>
+                                )}
+                              </>
                             )}
                             {item.kind === 'upsell' && (
                               <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 text-[10px] font-bold">
@@ -1329,7 +1360,7 @@ Para separar y asegurar su cita es indispensable el pago del anticipo de $${tota
                           className="q-no-print"
                           style={{ width: '100%', textAlign: 'right' }}
                         />
-                        <span className="q-print-only">${Number(item.price || 0).toFixed(2)}</span>
+                        <span className="q-print-only">${effectiveUnitPrice.toFixed(2)}</span>
                       </td>
                       <td
                         style={{
@@ -1409,21 +1440,25 @@ Para separar y asegurar su cita es indispensable el pago del anticipo de $${tota
             </div>
           </div>
 
-          <label className="q-itbms-checkbox-label">
-            <input
-              type="checkbox"
-              id="apply-itbms"
-              checked={applyItbms}
-              onChange={(e) => setApplyItbms(e.target.checked)}
-            />
+          <label className="q-itbms-toggle-label" htmlFor="apply-itbms">
+            <span className="q-toggle-switch">
+              <input
+                type="checkbox"
+                role="switch"
+                id="apply-itbms"
+                checked={applyItbms}
+                onChange={(e) => setApplyItbms(e.target.checked)}
+              />
+              <span className="q-toggle-slider" aria-hidden="true" />
+            </span>
             <span>Aplicar ITBMS (7%)</span>
           </label>
         </section>
 
-        {/* Términos, Métodos de Pago y Totales */}
-        <div className="q-bottom-grid">
+        {/* Términos, Métodos de Pago y Totales (protegido contra cortes de página en PDF) */}
+        <div className="q-bottom-grid q-pdf-avoid-break">
           {/* Términos y Pagos Oficiales */}
-          <div className="q-terms-container">
+          <div className="q-terms-container q-pdf-avoid-break">
             <p className="q-terms-title">Términos y Respaldo Oficial:</p>
             <p>
               • <strong>Garantía FIXIT:</strong> 30 días de respaldo formal en mano de obra.
@@ -1438,7 +1473,7 @@ Para separar y asegurar su cita es indispensable el pago del anticipo de $${tota
             <div className="q-alert-condition">
               <p style={{ fontWeight: 800, fontSize: '0.65rem' }}>⚠️ CONDICIÓN PARA SEPARAR CITA:</p>
               <p style={{ marginTop: '0.15rem' }}>
-                Para agendar y separar su cita es indispensable realizar el pago del anticipo (50%). Los cupos en agenda no se reservan sin comprobante de pago.
+                Para agendar y separar su cita es indispensable realizar el pago del anticipo del 50% (${totals.anticipo.toFixed(2)} USD). Los cupos en agenda no se reservan sin comprobante de pago.
               </p>
             </div>
 
@@ -1463,17 +1498,17 @@ Para separar y asegurar su cita es indispensable el pago del anticipo de $${tota
           </div>
 
           {/* Resumen Económico */}
-          <div className="q-totals-box">
+          <div className="q-totals-box q-pdf-avoid-break">
             <div className="q-totals-breakdown">
-              <div className="q-total-row">
-                <span>Subtotal Bruto:</span>
-                <span id="label-subtotal-bruto" style={{ fontWeight: 700 }}>
-                  ${totals.grossSubtotal.toFixed(2)}
-                </span>
-              </div>
-
-              {totals.discountAmount > 0 && (
+              {totals.discountAmount > 0 ? (
                 <>
+                  <div className="q-total-row">
+                    <span>Subtotal (antes de desc.):</span>
+                    <span id="label-subtotal-bruto" style={{ fontWeight: 600 }}>
+                      ${totals.grossSubtotal.toFixed(2)}
+                    </span>
+                  </div>
+
                   <div id="row-discount" className="q-total-row discount">
                     <span id="label-discount-title">
                       {discountType === 'percent' ? `Descuento (${discountValue}%):` : 'Descuento aplicado:'}
@@ -1482,10 +1517,19 @@ Para separar y asegurar su cita es indispensable el pago del anticipo de $${tota
                   </div>
 
                   <div id="row-subtotal-neto" className="q-total-row">
-                    <span>Subtotal Neto:</span>
-                    <span id="label-subtotal-neto">${totals.netSubtotal.toFixed(2)}</span>
+                    <span>Subtotal:</span>
+                    <span id="label-subtotal" style={{ fontWeight: 700 }}>
+                      ${totals.subtotal.toFixed(2)}
+                    </span>
                   </div>
                 </>
+              ) : (
+                <div className="q-total-row">
+                  <span>Subtotal:</span>
+                  <span id="label-subtotal" style={{ fontWeight: 700 }}>
+                    ${totals.subtotal.toFixed(2)}
+                  </span>
+                </div>
               )}
 
               {applyItbms && (
@@ -1498,13 +1542,20 @@ Para separar y asegurar su cita es indispensable el pago del anticipo de $${tota
               )}
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+            <div className="q-totals-footer">
               <div className="q-total-final-row">
-                <span className="q-total-final-label">TOTAL:</span>
+                <span className="q-total-final-label">TOTAL (USD):</span>
                 <span id="label-total" className="q-total-final-val">
-                  ${totals.total.toFixed(2)} USD
+                  ${totals.total.toFixed(2)}
                 </span>
               </div>
+
+              {!applyItbms && (
+                <p id="label-non-taxpayer-note" className="q-non-taxpayer-note">
+                  No contribuyente de ITBMS — precios de materiales incluyen impuestos de compra.
+                </p>
+              )}
+
               <div className="q-anticipo-pill">
                 <span>Anticipo 50% (Para agendar):</span>
                 <span id="label-anticipo">${totals.anticipo.toFixed(2)} USD</span>

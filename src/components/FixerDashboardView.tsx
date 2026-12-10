@@ -997,7 +997,7 @@ export const FixerDashboardView: React.FC<FixerDashboardViewProps> = ({
                           )}
                         </div>
                         <p className="text-[11px] text-[#756A5D] truncate max-w-md">
-                          {q.servicio_nombre || 'Servicio técnico'} · Anticipo 50%: ${(qTotal * 0.5).toFixed(2)}
+                          {q.servicio_nombre || 'Servicio técnico'} · Anticipo 50%: ${(typeof q.anticipo === 'number' && q.anticipo > 0 ? q.anticipo : round2(qTotal * 0.5)).toFixed(2)}
                         </p>
                       </div>
                       <div className="text-left sm:text-right shrink-0 bg-[#F6F4EF] border border-[#DED4C5]/70 rounded-xl px-3 py-1.5 space-y-0.5">

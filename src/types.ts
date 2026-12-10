@@ -199,6 +199,8 @@ export interface QuoteItem {
   descripcion: string;
   cantidad: number;
   precio_unitario: number;
+  precio_unitario_bruto?: number;
+  precio_incluye_itbms?: boolean;
   total: number;
   kind?: 'labor' | 'material' | 'upsell';
   service_id?: string;

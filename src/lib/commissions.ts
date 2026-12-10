@@ -10,6 +10,8 @@ import type { FixitUpsell, Service, VisitOutcome } from '../types';
 
 export const DEFAULT_COMMISSION_RATE = 0.15;
 export const DEFAULT_MIN_STANDALONE_COMMISSION_USD = 3.00;
+export const QUOTER_ITBMS_RATE = 0.07;
+export const QUOTER_DEPOSIT_RATE = 0.50;
 export const PAINTING_MIN_LABOR_USD = 75.00;
 export const PAINTING_EMBEDDED_MATERIAL_PER_M2 = 1.00;
 export const DIAG_VISIT_PRICE_USD = 25.00;
@@ -313,6 +315,7 @@ export interface QuoterLineItem {
   qty: number;
   price: number;
   kind?: 'labor' | 'material' | 'upsell';
+  priceIncludesItbms?: boolean;
   serviceId?: string;
   upsellId?: string;
   addonOnly?: boolean;
@@ -323,6 +326,89 @@ export interface QuoterLineItem {
   wholesaleCostUsd?: number;
   fixerBonusUsd?: number;
   isPaintingLabor?: boolean;
+}
+
+/**
+ * Devuelve el precio unitario neto efectivo de una línea del cotizador.
+ * Prevención de doble impuesto en materiales (ferreterías / Do It Center):
+ * Si `applyItbms` está ACTIVADO y el ítem es de categoría material con `priceIncludesItbms === true`,
+ * divide el precio unitario entre 1.07 (redondeado a 2 decimales) al calcular el Subtotal neto.
+ */
+export function getEffectiveLineUnitPrice(
+  item: Pick<QuoterLineItem, 'price' | 'kind' | 'priceIncludesItbms'>,
+  applyItbms: boolean,
+  itbmsRate: number = QUOTER_ITBMS_RATE
+): number {
+  const safePrice = Number.isFinite(Number(item.price)) ? Math.max(0, Number(item.price)) : 0;
+  if (applyItbms && item.kind === 'material' && item.priceIncludesItbms) {
+    return Number((safePrice / (1 + itbmsRate)).toFixed(2));
+  }
+  return round2(safePrice);
+}
+
+export interface QuoteTotalsCalculation {
+  grossSubtotal: number;
+  discountAmount: number;
+  subtotal: number;
+  netSubtotal: number;
+  itbms: number;
+  total: number;
+  anticipo: number;
+}
+
+/**
+ * Calcula Subtotal, descuento, ITBMS (7%), Total final y Anticipo (50% sobre el total final).
+ * - Con ITBMS activo:
+ *     itbms = Number((subtotal * 0.07).toFixed(2))
+ *     total = Number((subtotal + itbms).toFixed(2))
+ * - Sin ITBMS (No contribuyente):
+ *     itbms = 0
+ *     total = subtotal
+ */
+export function calcQuoteTotals(params: {
+  items: QuoterLineItem[];
+  discountValue?: number;
+  discountType?: 'percent' | 'fixed';
+  applyItbms: boolean;
+  itbmsRate?: number;
+  depositRate?: number;
+}): QuoteTotalsCalculation {
+  const itbmsRate = params.itbmsRate ?? QUOTER_ITBMS_RATE;
+  const depositRate = params.depositRate ?? QUOTER_DEPOSIT_RATE;
+  const discountValue = Number(params.discountValue) || 0;
+  const discountType = params.discountType === 'fixed' ? 'fixed' : 'percent';
+
+  const grossSubtotal = round2(
+    params.items.reduce((acc, cur) => {
+      const effectiveUnitPrice = getEffectiveLineUnitPrice(cur, params.applyItbms, itbmsRate);
+      return acc + calcLineSubtotal(cur.qty, effectiveUnitPrice);
+    }, 0)
+  );
+
+  let discountAmount = 0;
+  if (discountValue > 0) {
+    if (discountType === 'percent') {
+      const clampedPct = Math.min(100, Math.max(0, discountValue));
+      discountAmount = round2(grossSubtotal * (clampedPct / 100));
+    } else {
+      discountAmount = round2(Math.min(discountValue, grossSubtotal));
+    }
+  }
+
+  const subtotal = round2(Math.max(0, grossSubtotal - discountAmount));
+  const itbms = params.applyItbms ? Number((subtotal * itbmsRate).toFixed(2)) : 0;
+  const total = params.applyItbms ? Number((subtotal + itbms).toFixed(2)) : subtotal;
+  const anticipo = round2(total * depositRate);
+
+  return {
+    grossSubtotal,
+    discountAmount,
+    subtotal,
+    netSubtotal: subtotal,
+    itbms,
+    total,
+    anticipo,
+  };
 }
 
 /**
