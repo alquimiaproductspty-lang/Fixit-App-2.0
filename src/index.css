@@ -258,6 +258,10 @@ body {
   }
 }
 
+.fixit-quoter-sheet .q-client-id-field {
+  margin-top: 0.45rem;
+}
+
 .fixit-quoter-sheet .q-field-label {
   display: block;
   font-size: 0.65rem;
@@ -766,6 +770,15 @@ body.generating-pdf .fixit-quoter-sheet .q-print-field-val,
   padding: 0.1rem 0;
 }
 
+body.generating-pdf .fixit-quoter-sheet .q-print-client-id,
+.fixit-quoter-sheet.generating-pdf .q-print-client-id {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #1e293b;
+  line-height: 1.3;
+  padding: 0.05rem 0 0;
+}
+
 body.generating-pdf .fixit-quoter-sheet .q-text-desc-print,
 .fixit-quoter-sheet.generating-pdf .q-text-desc-print {
   font-size: 0.76rem;
@@ -882,6 +895,14 @@ body.generating-pdf .fixit-quoter-sheet .q-services-table tr,
     color: #1e293b !important;
     min-height: 1rem;
     padding: 0.1rem 0;
+  }
+
+  .fixit-quoter-sheet .q-print-client-id {
+    font-size: 0.74rem !important;
+    font-weight: 600 !important;
+    color: #1e293b !important;
+    line-height: 1.3 !important;
+    padding: 0.05rem 0 0 !important;
   }
 
   .fixit-quoter-sheet .q-services-table {

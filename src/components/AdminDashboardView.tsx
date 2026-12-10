@@ -3819,6 +3819,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             <div className="font-bold text-[#1F2421]">
                               {quote.cliente_nombre || 'Consumidor Final'}
                             </div>
+                            {typeof quote.cliente_cedula === 'string' && quote.cliente_cedula.trim() !== '' && (
+                              <div className="text-[11px] text-[#756A5D]">
+                                Cédula / RUC: {quote.cliente_cedula.trim()}
+                              </div>
+                            )}
                             <div className="text-[11px] text-[#756A5D]">
                               {quote.cliente_telefono || '—'}
                               {quote.cliente_ubicacion ? ` · ${quote.cliente_ubicacion}` : ''}

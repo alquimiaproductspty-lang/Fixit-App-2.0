@@ -46,11 +46,22 @@ export interface LinkedOrderContext {
   id: string;
   numero_pedido: string;
   cliente_nombre: string;
+  cliente_cedula?: string | null;
   cliente_telefono: string;
   direccion: string;
   servicio_id?: string;
   servicio_nombre?: string;
   precio_sugerido?: number;
+}
+
+/**
+ * Formatea la línea de Cédula / RUC para impresión y PDF.
+ * Devuelve null si el valor es nulo, indefinido o solo espacios para evitar etiquetas vacías.
+ */
+export function formatClientIdLine(rawId?: string | null): string | null {
+  if (typeof rawId !== 'string') return null;
+  const trimmed = rawId.trim();
+  return trimmed.length > 0 ? `Cédula / RUC: ${trimmed}` : null;
 }
 
 interface SequenceData {
@@ -177,9 +188,15 @@ export const FixerQuoter: React.FC<FixerQuoterProps> = ({
               : getActiveFolio();
           return {
             quoteNumber: validFolio,
-            clientName: parsed.client?.name || '',
-            clientPhone: parsed.client?.phone || '',
-            clientLocation: parsed.client?.location || '',
+            clientName: typeof parsed.client?.name === 'string' ? parsed.client.name : '',
+            clientIdNumber:
+              typeof parsed.client?.cedula === 'string'
+                ? parsed.client.cedula
+                : typeof parsed.client?.idNumber === 'string'
+                ? parsed.client.idNumber
+                : '',
+            clientPhone: typeof parsed.client?.phone === 'string' ? parsed.client.phone : '',
+            clientLocation: typeof parsed.client?.location === 'string' ? parsed.client.location : '',
             items: parsed.items as QuoterLineItem[],
             discountValue: typeof parsed.discount?.value === 'number' ? parsed.discount.value : 0,
             discountType: (parsed.discount?.type === 'fixed' ? 'fixed' : 'percent') as 'percent' | 'fixed',
@@ -193,6 +210,7 @@ export const FixerQuoter: React.FC<FixerQuoterProps> = ({
     return {
       quoteNumber: getActiveFolio(),
       clientName: '',
+      clientIdNumber: '',
       clientPhone: '',
       clientLocation: '',
       items: [{ id: 1, description: 'Mano de obra técnica especializada', qty: 1, price: 0, kind: 'labor' }] as QuoterLineItem[],
@@ -204,6 +222,7 @@ export const FixerQuoter: React.FC<FixerQuoterProps> = ({
 
   const [quoteNumber, setQuoteNumber] = useState<string>(initialDraft.quoteNumber);
   const [clientName, setClientName] = useState<string>(initialDraft.clientName);
+  const [clientIdNumber, setClientIdNumber] = useState<string>(initialDraft.clientIdNumber);
   const [clientPhone, setClientPhone] = useState<string>(initialDraft.clientPhone);
   const [clientLocation, setClientLocation] = useState<string>(initialDraft.clientLocation);
   const [items, setItems] = useState<QuoterLineItem[]>(initialDraft.items);
@@ -247,6 +266,7 @@ export const FixerQuoter: React.FC<FixerQuoterProps> = ({
           quoteNumber,
           client: {
             name: clientName,
+            cedula: clientIdNumber,
             phone: clientPhone,
             location: clientLocation,
           },
@@ -261,12 +281,13 @@ export const FixerQuoter: React.FC<FixerQuoterProps> = ({
     } catch {
       // Ignore storage quota errors
     }
-  }, [quoteNumber, clientName, clientPhone, clientLocation, items, discountValue, discountType, applyItbms]);
+  }, [quoteNumber, clientName, clientIdNumber, clientPhone, clientLocation, items, discountValue, discountType, applyItbms]);
 
   // Apply linked order context when selected from Fixer Dashboard
   useEffect(() => {
     if (!linkedOrder) return;
     setClientName(linkedOrder.cliente_nombre || '');
+    setClientIdNumber(typeof linkedOrder.cliente_cedula === 'string' ? linkedOrder.cliente_cedula : '');
     setClientPhone(linkedOrder.cliente_telefono || '');
     setClientLocation(linkedOrder.direccion || 'Ciudad de Panamá');
     if (linkedOrder.servicio_id || linkedOrder.servicio_nombre) {
@@ -415,6 +436,8 @@ export const FixerQuoter: React.FC<FixerQuoterProps> = ({
       const totalFixitCommission = round2(laborCommission + quoteFinancials.upsellsFixitNet);
       const totalFixerNet = round2(laborNet + quoteFinancials.upsellsFixerBonus);
 
+      const trimmedClientId = clientIdNumber.trim();
+
       const payload: Omit<ManagedQuote, 'id'> & { id?: string } = sanitizeForFirestore({
         id: quoteDocId,
         numero_cotizacion: currentFolio,
@@ -422,6 +445,7 @@ export const FixerQuoter: React.FC<FixerQuoterProps> = ({
         solicitud_id: linkedOrder?.id || 'COTIZACION_DIRECTA',
         solicitud_codigo: linkedOrder?.numero_pedido || currentFolio,
         cliente_nombre: clientName.trim() || 'Consumidor Final',
+        cliente_cedula: trimmedClientId || undefined,
         cliente_telefono: clientPhone.trim() || '—',
         cliente_ubicacion: clientLocation.trim() || 'Ciudad de Panamá',
         servicio_nombre: quoteItems.map((i) => i.descripcion).join(' + ').slice(0, 180) || 'Servicio Técnico FIXIT',
@@ -622,6 +646,7 @@ export const FixerQuoter: React.FC<FixerQuoterProps> = ({
   const buildWhatsAppMessage = () => {
     const validItems = items.filter((i) => i.description && i.description.trim() !== '');
     const cName = clientName.trim() || 'Estimado/a Cliente';
+    const cIdLine = clientIdNumber.trim() ? `\n*Cédula / RUC:* ${clientIdNumber.trim()}` : '';
     const loc = clientLocation.trim() || 'Ciudad de Panamá';
     const qNum = quoteNumber.trim() || getActiveFolio();
 
@@ -647,7 +672,7 @@ export const FixerQuoter: React.FC<FixerQuoterProps> = ({
 *N° de Cotización:* ${qNum}
 *Fecha:* ${dateStr}
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-*Cliente:* ${cName}
+*Cliente:* ${cName}${cIdLine}
 *Ubicación:* ${loc}
 
 📋 *ALCANCE DE LOS TRABAJOS:*
@@ -911,6 +936,7 @@ Para separar y asegurar su cita es indispensable el pago del anticipo de $${tota
       const nextFolio = advanceLocalConsecutive();
       setQuoteNumber(nextFolio);
       setClientName('');
+      setClientIdNumber('');
       setClientPhone('');
       setClientLocation('');
       setItems([{ id: Date.now(), description: 'Mano de obra técnica especializada', qty: 1, price: 0, kind: 'labor' }]);
@@ -1175,21 +1201,46 @@ Para separar y asegurar su cita es indispensable el pago del anticipo de $${tota
 
         {/* Datos del Cliente */}
         <section className="q-client-grid" aria-label="Información del Cliente">
-          <div>
-            <label htmlFor="client-name" className="q-field-label">
-              Cliente
-            </label>
-            <input
-              type="text"
-              id="client-name"
-              value={clientName}
-              onChange={(e) => setClientName(e.target.value)}
-              placeholder="Nombre y Apellido"
-              className="q-field-input q-no-print"
-              autoComplete="name"
-            />
-            <div id="print-client-name" className="q-print-only q-print-field-val">
-              {clientName.trim() || 'Consumidor Final'}
+          <div className="q-client-primary-col">
+            <div>
+              <label htmlFor="client-name" className="q-field-label">
+                Cliente
+              </label>
+              <input
+                type="text"
+                id="client-name"
+                value={clientName}
+                onChange={(e) => setClientName(e.target.value)}
+                placeholder="Nombre y Apellido"
+                className="q-field-input q-no-print"
+                autoComplete="name"
+              />
+              <div id="print-client-name" className="q-print-only q-print-field-val">
+                {clientName.trim() || 'Consumidor Final'}
+              </div>
+              {(() => {
+                const clientIdLine = formatClientIdLine(clientIdNumber);
+                return clientIdLine ? (
+                  <div id="print-client-id" className="q-print-only q-print-client-id">
+                    {clientIdLine}
+                  </div>
+                ) : null;
+              })()}
+            </div>
+
+            <div className="q-no-print q-client-id-field">
+              <label htmlFor="client-id-number" className="q-field-label">
+                Cédula / RUC del cliente
+              </label>
+              <input
+                type="text"
+                id="client-id-number"
+                value={clientIdNumber}
+                onChange={(e) => setClientIdNumber(e.target.value)}
+                placeholder="Ej. 8-123-4567"
+                className="q-field-input"
+                autoComplete="off"
+              />
             </div>
           </div>
           <div>

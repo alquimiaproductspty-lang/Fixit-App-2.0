@@ -218,6 +218,7 @@ export interface ManagedQuote {
   pedido_id?: string;
   pedido_numero?: string;
   cliente_nombre: string;
+  cliente_cedula?: string | null;
   cliente_telefono: string;
   cliente_ubicacion?: string;
   servicio_nombre?: string;

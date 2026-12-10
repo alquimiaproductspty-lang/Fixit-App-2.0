@@ -182,6 +182,7 @@
         "solicitud_id": { "type": "string", "maxLength": 64 },
         "solicitud_codigo": { "type": "string", "maxLength": 32 },
         "cliente_nombre": { "type": "string", "maxLength": 100 },
+        "cliente_cedula": { "type": "string", "maxLength": 40 },
         "cliente_telefono": { "type": "string", "maxLength": 30 },
         "cliente_uid": { "type": "string", "maxLength": 128 },
         "servicio_nombre": { "type": "string", "maxLength": 120 },
